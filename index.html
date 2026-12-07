@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="BMKG Radar Cuaca Viewer bergaya DWT (Digital Weather for Traffic) dengan animasi historis hingga 48 jam dan multi-base map hybrid labels." />
+  <title>BMKG Radar Cuaca Viewer — DWT Style</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    :root {
+      --bg-glass: rgba(13, 19, 33, 0.82);
+      --bg-glass-hover: rgba(24, 34, 56, 0.9);
+      --border-glass: rgba(255, 255, 255, 0.13);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #38bdf8;
+      --accent-hover: #7dd3fc;
+      --danger: #f87171;
+      --success: #34d399;
+      --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.45);
+      --radius-md: 12px;
+      --radius-lg: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b1120;
+      color: var(--text-primary);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #0b1120;
+    }
+
+    .glass-panel {
+      background: var(--bg-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--shadow-lg);
+      color: var(--text-primary);
+    }
+
+    /* Top-left Header Badge */
+    .top-header {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      pointer-events: auto;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.7);
+      flex-shrink: 0;
+    }
+
+    .brand-dot.loading {
+      background: var(--accent);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .brand-dot.error {
+      background: var(--danger);
+      box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .top-header h1 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+
+    .top-header .subtitle {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* Top-right Burger Menu */
+    .menu-wrapper {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 1001;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .burger-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.12s ease;
+    }
+
+    .burger-btn:hover {
+      background: var(--bg-glass-hover);
+    }
+
+    .burger-btn:active {
+      transform: scale(0.96);
+    }
+
+    .burger-btn svg {
+      width: 22px;
+      height: 22px;
+      stroke: var(--text-primary);
+    }
+
+    .menu-dropdown {
+      width: 280px;
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .menu-dropdown.open {
+      display: flex;
+      animation: fadeSlideDown 0.18s ease-out;
+    }
+
+    @keyframes fadeSlideDown {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .menu-section-title {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .basemap-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .basemap-option {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid transparent;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .basemap-option:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .basemap-option.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+    }
+
+    .basemap-option input[type="radio"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .opacity-control {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .opacity-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .opacity-header span:last-child {
+      font-family: "JetBrains Mono", monospace;
+      color: var(--text-primary);
+      font-size: 0.78rem;
+    }
+
+    /* Bottom-left BMKG Watermark & Attribution */
+    .bmkg-watermark {
+      position: fixed;
+      left: 16px;
+      bottom: 152px;
+      z-index: 900;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .bmkg-logo-box {
+      opacity: 0.3;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .bmkg-attribution-text {
+      font-size: 0.7rem;
+      line-height: 1.35;
+      color: rgba(241, 245, 249, 0.65);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    }
+
+    /* Bottom DWT Player & Legend Bar */
+    .dwt-player-container {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 1000;
+      width: min(920px, calc(100vw - 32px));
+      border-radius: var(--radius-lg);
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .player-top-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .ctrl-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .ctrl-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .ctrl-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .ctrl-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ctrl-btn.primary {
+      width: 42px;
+      height: 42px;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+
+    .ctrl-btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .speed-btn {
+      height: 38px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .speed-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .slider-group {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .slider-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .time-display {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .frame-counter {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-family: "Inter", sans-serif;
+      font-weight: 600;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--success);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+
+    .status-pill.error {
+      background: rgba(248, 113, 113, 0.15);
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.3);
+    }
+
+    .status-pill.loading {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .legend-title {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .legend-bar-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .legend-gradient {
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        #00ecec 0%,
+        #01a0f6 14%,
+        #0000f6 28%,
+        #00ff00 42%,
+        #00c800 54%,
+        #ffff00 68%,
+        #ff9000 80%,
+        #ff0000 90%,
+        #c00000 95%,
+        #ff00ff 100%
+      );
+    }
+
+    .legend-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+    }
+
+    .retry-btn {
+      background: rgba(248, 113, 113, 0.2);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: #fecaca;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.7rem;
+      cursor: pointer;
+    }
+
+    .retry-btn:hover {
+      background: rgba(248, 113, 113, 0.35);
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(13, 19, 33, 0.65) !important;
+      color: #94a3b8 !important;
+      font-size: 10px !important;
+      backdrop-filter: blur(4px);
+    }
+    .leaflet-control-attribution a {
+      color: #38bdf8 !important;
+    }
+
+    @media (max-width: 640px) {
+      .top-header {
+        top: 12px;
+        left: 12px;
+        padding: 8px 12px;
+        max-width: calc(100vw - 76px);
+      }
+
+      .top-header h1 {
+        font-size: 0.85rem;
+      }
+
+      .menu-wrapper {
+        top: 12px;
+        right: 12px;
+      }
+
+      .dwt-player-container {
+        bottom: 12px;
+        width: calc(100vw - 24px);
+        padding: 12px;
+      }
+
+      .player-top-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+
+      .player-controls {
+        justify-content: center;
+      }
+
+      .bmkg-watermark {
+        bottom: 192px;
+        left: 12px;
+      }
+
+      .bmkg-attribution-text {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="map" role="application" aria-label="Peta Radar Cuaca BMKG"></div>
+
+  <!-- Top-left Title Badge -->
+  <header class="top-header glass-panel">
+    <div id="statusDot" class="brand-dot loading" aria-hidden="true"></div>
+    <div>
+      <h1>BMKG Radar Cuaca</h1>
+      <div class="subtitle">Mosaik Nasional CMAX &bull; DWT Style</div>
+    </div>
+  </header>
+
+  <!-- Top-right Burger Menu -->
+  <div class="menu-wrapper">
+    <button
+      id="burgerBtn"
+      class="burger-btn glass-panel"
+      aria-label="Menu Peta Dasar dan Pengaturan"
+      aria-expanded="false"
+      aria-controls="menuDropdown"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+
+    <aside id="menuDropdown" class="menu-dropdown glass-panel" aria-label="Pengaturan Peta">
+      <div>
+        <div class="menu-section-title">Peta Dasar (Hybrid Labels)</div>
+        <div id="basemapList" class="basemap-list">
+          <label class="basemap-option active">
+            <input type="radio" name="basemap" value="darkGray" checked />
+            <span>Esri Dark Gray + Label</span>
+          </label>
+          <label class="basemap-option">
+            <input type="radio" name="basemap" value="lightGray" />
+            <span>Esri Light Gray + Label</span>
+          </label>
+          <label class="basemap-option">
+            <input type="radio" name="basemap" value="street" />
+            <span>Esri Street</span>
+          </label>
+          <label class="basemap-option">
+            <input type="radio" name="basemap" value="satellite" />
+            <span>Esri Satelit + Label</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="opacity-control">
+        <div class="opacity-header">
+          <span>Opasitas Radar</span>
+          <span id="opacityVal">80%</span>
+        </div>
+        <input id="opacitySlider" type="range" min="20" max="100" value="80" aria-label="Opasitas Radar" />
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bottom-left BMKG Watermark & Attribution Compliance -->
+  <div class="bmkg-watermark" aria-label="Atribusi Resmi BMKG">
+    <div class="bmkg-logo-box">
+      <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="32" cy="32" r="29" stroke="#ffffff" stroke-width="3" />
+        <path d="M12 36C20 26 44 26 52 36" stroke="#ffffff" stroke-width="3" stroke-linecap="round" />
+        <path d="M16 44C24 38 40 38 48 44" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />
+        <circle cx="32" cy="20" r="5" fill="#ffffff" />
+      </svg>
+      <span style="font-weight: 700; font-size: 0.95rem; letter-spacing: 0.08em; color: #ffffff;">BMKG</span>
+    </div>
+    <div class="bmkg-attribution-text">
+      Sumber Data: <strong>BMKG</strong><br />
+      Badan Meteorologi, Klimatologi, dan Geofisika
+    </div>
+  </div>
+
+  <!-- Bottom DWT Timeline Player & Reflectivity Legend -->
+  <section class="dwt-player-container glass-panel" aria-label="Pemutar Animasi Radar">
+    <div class="player-top-row">
+      <div class="player-controls">
+        <button id="prevBtn" class="ctrl-btn" title="Frame Sebelumnya" aria-label="Frame Sebelumnya" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+          </svg>
+        </button>
+
+        <button id="playPauseBtn" class="ctrl-btn primary" title="Putar / Jeda Animasi" aria-label="Putar atau Jeda Animasi" disabled>
+          <svg id="playIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <svg id="pauseIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+          </svg>
+        </button>
+
+        <button id="nextBtn" class="ctrl-btn" title="Frame Berikutnya" aria-label="Frame Berikutnya" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+          </svg>
+        </button>
+
+        <button id="speedBtn" class="speed-btn" title="Kecepatan Animasi">1x</button>
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-meta">
+          <div id="timeDisplay" class="time-display">Memuat jadwal radar...</div>
+          <div class="frame-counter">
+            <span id="frameInfo">0 / 0</span>
+            <span id="statusBadge" class="status-pill loading">Memuat</span>
+            <button id="retryBtn" class="retry-btn" style="display: none;">Coba Lagi</button>
+          </div>
+        </div>
+        <input
+          id="timeSlider"
+          type="range"
+          min="0"
+          max="0"
+          value="0"
+          disabled
+          aria-label="Slider Waktu Radar"
+        />
+      </div>
+    </div>
+
+    <div class="legend-row">
+      <div class="legend-title">CMAX (dBZ)</div>
+      <div class="legend-bar-wrap">
+        <div class="legend-gradient"></div>
+        <div class="legend-ticks">
+          <span>5</span>
+          <span>15</span>
+          <span>25</span>
+          <span>35</span>
+          <span>45</span>
+          <span>55</span>
+          <span>60+</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    (function () {
+      const BMKG_WMS_URL = "https://www.bmkg.go.id/cuaca/radar/wms";
+      const CAPABILITIES_URL = `${BMKG_WMS_URL}?service=WMS&version=1.1.1&request=GetCapabilities`;
+
+      // UI Elements
+      const burgerBtn = document.getElementById("burgerBtn");
+      const menuDropdown = document.getElementById("menuDropdown");
+      const basemapRadios = document.querySelectorAll('input[name="basemap"]');
+      const basemapOptions = document.querySelectorAll(".basemap-option");
+      const opacitySlider = document.getElementById("opacitySlider");
+      const opacityVal = document.getElementById("opacityVal");
+
+      const playPauseBtn = document.getElementById("playPauseBtn");
+      const playIcon = document.getElementById("playIcon");
+      const pauseIcon = document.getElementById("pauseIcon");
+      const prevBtn = document.getElementById("prevBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      const speedBtn = document.getElementById("speedBtn");
+      const timeSlider = document.getElementById("timeSlider");
+      const timeDisplay = document.getElementById("timeDisplay");
+      const frameInfo = document.getElementById("frameInfo");
+      const statusBadge = document.getElementById("statusBadge");
+      const statusDot = document.getElementById("statusDot");
+      const retryBtn = document.getElementById("retryBtn");
+
+      // Burger menu toggle
+      burgerBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isOpen = menuDropdown.classList.toggle("open");
+        burgerBtn.setAttribute("aria-expanded", String(isOpen));
+      });
+
+      document.addEventListener("click", (e) => {
+        if (!menuDropdown.contains(e.target) && !burgerBtn.contains(e.target)) {
+          menuDropdown.classList.remove("open");
+          burgerBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      if (typeof L === "undefined") {
+        statusDot.className = "brand-dot error";
+        statusBadge.textContent = "Offline";
+        statusBadge.className = "status-pill error";
+        timeDisplay.textContent = "Peta Leaflet gagal dimuat (periksa koneksi internet)";
+        return;
+      }
+
+      // Initialize Leaflet Map centered on Indonesia
+      const map = L.map("map", {
+        center: [-2.5, 118.0],
+        zoom: 5,
+        minZoom: 4,
+        maxZoom: 14,
+        zoomControl: false,
+      });
+
+      L.control.zoom({ position: "bottomright" }).addTo(map);
+
+      map.createPane("radarPane");
+      map.getPane("radarPane").style.zIndex = 450;
+
+      map.createPane("labelsPane");
+      map.getPane("labelsPane").style.zIndex = 650;
+      map.getPane("labelsPane").style.pointerEvents = "none";
+
+      // Multi-Base Map + Hybrid Labels (No API Key)
+      const BASEMAPS = {
+        darkGray: {
+          base: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            { attribution: "&copy; Esri, HERE, Garmin", maxZoom: 16 }
+          ),
+          labels: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+            { pane: "labelsPane", maxZoom: 16 }
+          ),
+        },
+        lightGray: {
+          base: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            { attribution: "&copy; Esri, HERE, Garmin", maxZoom: 16 }
+          ),
+          labels: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+            { pane: "labelsPane", maxZoom: 16 }
+          ),
+        },
+        street: {
+          base: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+            { attribution: "&copy; Esri, HERE, Garmin", maxZoom: 18 }
+          ),
+          labels: null,
+        },
+        satellite: {
+          base: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            { attribution: "&copy; Esri, Maxar, Earthstar Geographics", maxZoom: 18 }
+          ),
+          labels: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+            { pane: "labelsPane", maxZoom: 18 }
+          ),
+        },
+      };
+
+      let currentBasemapKey = "darkGray";
+      BASEMAPS[currentBasemapKey].base.addTo(map);
+      if (BASEMAPS[currentBasemapKey].labels) {
+        BASEMAPS[currentBasemapKey].labels.addTo(map);
+      }
+
+      function setBasemap(key) {
+        if (!BASEMAPS[key] || key === currentBasemapKey) return;
+        const prev = BASEMAPS[currentBasemapKey];
+        map.removeLayer(prev.base);
+        if (prev.labels) map.removeLayer(prev.labels);
+
+        const next = BASEMAPS[key];
+        next.base.addTo(map);
+        if (next.labels) next.labels.addTo(map);
+        currentBasemapKey = key;
+      }
+
+      basemapRadios.forEach((radio) => {
+        radio.addEventListener("change", (e) => {
+          setBasemap(e.target.value);
+          basemapOptions.forEach((opt) => opt.classList.remove("active"));
+          e.target.closest(".basemap-option").classList.add("active");
+        });
+      });
+
+      // Radar Animation State
+      let layers = [];
+      let currentIndex = 0;
+      let isPlaying = false;
+      let playTimer = null;
+      let radarOpacity = 0.8;
+
+      const SPEEDS = [
+        { label: "1x", ms: 750 },
+        { label: "2x", ms: 400 },
+        { label: "4x", ms: 200 },
+      ];
+      let speedIdx = 0;
+
+      let activeRadarLayer = null;
+      let prefetchRadarLayer = null;
+      let prefetchLayerName = null;
+
+      opacitySlider.addEventListener("input", (e) => {
+        const pct = Number(e.target.value);
+        radarOpacity = pct / 100;
+        opacityVal.textContent = `${pct}%`;
+        if (activeRadarLayer) {
+          activeRadarLayer.setOpacity(radarOpacity);
+        }
+      });
+
+      function createWmsLayer(layerName, opacity) {
+        return L.tileLayer.wms(BMKG_WMS_URL, {
+          layers: layerName,
+          format: "image/png",
+          transparent: true,
+          version: "1.1.1",
+          pane: "radarPane",
+          opacity: opacity,
+          attribution: "BMKG",
+        });
+      }
+
+      function formatLayerTimeWIB(layerName) {
+        const match = layerName.match(/Indonesia_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/);
+        if (!match) return layerName;
+
+        const [, y, m, d, hh, mm] = match;
+        const utcMs = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm));
+        const wibDate = new Date(utcMs + 7 * 3600 * 1000);
+
+        const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+        const dayStr = String(wibDate.getUTCDate()).padStart(2, "0");
+        const monStr = months[wibDate.getUTCMonth()];
+        const yearStr = wibDate.getUTCFullYear();
+        const hourStr = String(wibDate.getUTCHours()).padStart(2, "0");
+        const minStr = String(wibDate.getUTCMinutes()).padStart(2, "0");
+
+        return `${dayStr} ${monStr} ${yearStr}, ${hourStr}:${minStr} WIB`;
+      }
+
+      function showFrame(index) {
+        if (!layers.length) return;
+        currentIndex = Math.max(0, Math.min(index, layers.length - 1));
+        const targetName = layers[currentIndex];
+
+        const oldActive = activeRadarLayer;
+
+        if (prefetchRadarLayer && prefetchLayerName === targetName) {
+          activeRadarLayer = prefetchRadarLayer;
+          activeRadarLayer.setOpacity(radarOpacity);
+          prefetchRadarLayer = null;
+          prefetchLayerName = null;
+        } else {
+          if (prefetchRadarLayer) {
+            map.removeLayer(prefetchRadarLayer);
+            prefetchRadarLayer = null;
+            prefetchLayerName = null;
+          }
+          activeRadarLayer = createWmsLayer(targetName, radarOpacity).addTo(map);
+        }
+
+        if (oldActive && oldActive !== activeRadarLayer) {
+          map.removeLayer(oldActive);
+        }
+
+        const nextIndex = (currentIndex + 1) % layers.length;
+        if (layers.length > 1) {
+          const nextName = layers[nextIndex];
+          prefetchLayerName = nextName;
+          prefetchRadarLayer = createWmsLayer(nextName, 0).addTo(map);
+        }
+
+        timeSlider.value = String(currentIndex);
+        timeDisplay.textContent = formatLayerTimeWIB(targetName);
+        frameInfo.textContent = `${currentIndex + 1} / ${layers.length}`;
+
+        if (currentIndex === layers.length - 1) {
+          statusBadge.textContent = "Terbaru";
+          statusBadge.className = "status-pill";
+        } else {
+          statusBadge.textContent = "Historis";
+          statusBadge.className = "status-pill loading";
+        }
+      }
+
+      function setPlayState(playing) {
+        isPlaying = playing;
+        playIcon.style.display = playing ? "none" : "block";
+        pauseIcon.style.display = playing ? "block" : "none";
+
+        if (playTimer) {
+          clearInterval(playTimer);
+          playTimer = null;
+        }
+
+        if (playing && layers.length > 1) {
+          playTimer = setInterval(() => {
+            const nextIdx = (currentIndex + 1) % layers.length;
+            showFrame(nextIdx);
+          }, SPEEDS[speedIdx].ms);
+        }
+      }
+
+      playPauseBtn.addEventListener("click", () => setPlayState(!isPlaying));
+
+      prevBtn.addEventListener("click", () => {
+        setPlayState(false);
+        const prevIdx = currentIndex > 0 ? currentIndex - 1 : layers.length - 1;
+        showFrame(prevIdx);
+      });
+
+      nextBtn.addEventListener("click", () => {
+        setPlayState(false);
+        const nextIdx = (currentIndex + 1) % layers.length;
+        showFrame(nextIdx);
+      });
+
+      speedBtn.addEventListener("click", () => {
+        speedIdx = (speedIdx + 1) % SPEEDS.length;
+        speedBtn.textContent = SPEEDS[speedIdx].label;
+        if (isPlaying) setPlayState(true);
+      });
+
+      timeSlider.addEventListener("input", (e) => {
+        setPlayState(false);
+        showFrame(Number(e.target.value));
+      });
+
+      retryBtn.addEventListener("click", () => initRadarAnimation());
+
+      // Fetch BMKG GetCapabilities XML directly or via CORS proxy fallback for static hosting (GitHub Pages)
+      async function fetchCapabilitiesLayers() {
+        const candidates = [
+          CAPABILITIES_URL,
+          `https://corsproxy.io/?${encodeURIComponent(CAPABILITIES_URL)}`,
+          `https://api.allorigins.win/raw?url=${encodeURIComponent(CAPABILITIES_URL)}`,
+        ];
+
+        let xmlText = null;
+        for (const url of candidates) {
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) continue;
+            const text = await resp.text();
+            if (text.includes("<Layer") || text.includes("WMT_MS_Capabilities")) {
+              xmlText = text;
+              break;
+            }
+          } catch (_) {
+            // Try next fallback
+          }
+        }
+
+        if (!xmlText) {
+          throw new Error("Tidak dapat mengambil GetCapabilities BMKG");
+        }
+
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(xmlText, "text/xml");
+        const nameNodes = doc.querySelectorAll("Layer > Name");
+        const pattern = /^sidarma_mosaic_cmax:Indonesia_\d{12}$/;
+        const matched = new Set();
+
+        nameNodes.forEach((node) => {
+          const val = (node.textContent || "").trim();
+          if (pattern.test(val)) matched.add(val);
+        });
+
+        const sorted = Array.from(matched).sort();
+        return sorted.slice(-288);
+      }
+
+      async function initRadarAnimation() {
+        const previousLayerName = layers[currentIndex] || null;
+        const wasOnLatest = layers.length > 0 && currentIndex === layers.length - 1;
+
+        retryBtn.style.display = "none";
+        statusDot.className = "brand-dot loading";
+
+        try {
+          const fetchedLayers = await fetchCapabilitiesLayers();
+          if (!fetchedLayers.length) {
+            throw new Error("Tidak ada layer radar tersedia");
+          }
+
+          layers = fetchedLayers;
+          timeSlider.min = "0";
+          timeSlider.max = String(layers.length - 1);
+          timeSlider.disabled = false;
+          playPauseBtn.disabled = false;
+          prevBtn.disabled = false;
+          nextBtn.disabled = false;
+          statusDot.className = "brand-dot";
+
+          let targetIndex = layers.length - 1;
+          if (previousLayerName && !wasOnLatest) {
+            const foundIdx = layers.indexOf(previousLayerName);
+            if (foundIdx !== -1) targetIndex = foundIdx;
+          }
+
+          showFrame(targetIndex);
+        } catch (err) {
+          statusDot.className = "brand-dot error";
+          statusBadge.textContent = "Offline";
+          statusBadge.className = "status-pill error";
+          timeDisplay.textContent = "Gagal memuat data radar BMKG";
+          retryBtn.style.display = "inline-block";
+          console.error("BMKG capabilities error:", err);
+        }
+      }
+
+      initRadarAnimation();
+      setInterval(initRadarAnimation, 5 * 60 * 1000);
+    })();
+  </script>
+</body>
+</html>
