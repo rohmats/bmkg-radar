@@ -1033,7 +1033,52 @@
         return result;
       }
 
-      // Fetch BMKG GetCapabilities XML directly or via CORS proxy; fallback to 10-min UTC schedule
+      function probeLayerExists(layerName) {
+        return new Promise((resolve) => {
+          const img = new Image();
+          const timer = setTimeout(() => resolve(false), 4500);
+          img.onload = () => {
+            clearTimeout(timer);
+            resolve(true);
+          };
+          img.onerror = () => {
+            clearTimeout(timer);
+            resolve(false);
+          };
+          img.src = `${BMKG_WMS_URL}?service=WMS&request=GetMap&version=1.1.1&layers=${encodeURIComponent(layerName)}&styles=&format=image/png&transparent=true&width=64&height=64&srs=EPSG:4326&bbox=95,-11,141,6`;
+        });
+      }
+
+      async function trimAvailableLayers(candidates) {
+        // 1. Find newest available frame (check last 4 slots)
+        let newestIdx = -1;
+        for (let i = candidates.length - 1; i >= Math.max(0, candidates.length - 4); i--) {
+          if (await probeLayerExists(candidates[i])) {
+            newestIdx = i;
+            break;
+          }
+        }
+        if (newestIdx === -1) return candidates.slice(-18); // fallback 3h if probe fails
+
+        // 2. Binary search for oldest available frame retained by BMKG server
+        let low = 0;
+        let high = newestIdx;
+        let oldestIdx = newestIdx;
+        while (low <= high) {
+          const mid = Math.floor((low + high) / 2);
+          const ok = await probeLayerExists(candidates[mid]);
+          if (ok) {
+            oldestIdx = mid;
+            high = mid - 1;
+          } else {
+            low = mid + 1;
+          }
+        }
+
+        return candidates.slice(oldestIdx, newestIdx + 1);
+      }
+
+      // Fetch BMKG GetCapabilities XML directly or via CORS proxy; fallback to probed 10-min UTC schedule
       async function fetchCapabilitiesLayers() {
         const candidates = [
           CAPABILITIES_URL,
@@ -1046,7 +1091,7 @@
         for (const url of candidates) {
           try {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
+            const timer = setTimeout(() => controller.abort(), 12000);
             const resp = await fetch(url, { signal: controller.signal });
             clearTimeout(timer);
             if (!resp.ok) continue;
@@ -1061,7 +1106,7 @@
         }
 
         if (!xmlText) {
-          return generateFallbackLayers(48);
+          return await trimAvailableLayers(generateFallbackLayers(48));
         }
 
         const parser = new DOMParser();
@@ -1076,7 +1121,10 @@
         });
 
         const sorted = Array.from(matched).sort();
-        return sorted.length ? sorted.slice(-288) : generateFallbackLayers(48);
+        if (sorted.length) {
+          return sorted.slice(-288);
+        }
+        return await trimAvailableLayers(generateFallbackLayers(48));
       }
 
       async function initRadarAnimation() {
